@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const wishlistSchema = new mongoose.Schema({
   user: {
@@ -16,8 +16,12 @@ const wishlistSchema = new mongoose.Schema({
   ],
 });
 
-module.exports = mongoose.model("Wishlist", wishlistSchema);
+wishlistSchema.pre(/^find/,function (){
+  this.populate("products");
+});
 
+export default mongoose.model("Wishlist", wishlistSchema);
+// default this is the main thing that file gives us
 /* 
 2. It still wouldn’t stop duplicates inside one wishlist.
 For arrays, MongoDB doesn’t check repeats inside the same document’s list. So the same product could still appear twice in one user’s wishlist.

@@ -1,4 +1,4 @@
-const mongoose= require("mongoose");
+import mongoose from "mongoose"
 
 const Otp_Schema=new mongoose.Schema({
 
@@ -25,4 +25,4 @@ type:Object
 
 })
 // the large on         small one
-module.exports=mongoose.model("OTP",Otp_Schema)
+export default mongoose.model("OTP",Otp_Schema)
