@@ -1,4 +1,4 @@
-const mongoose = require('mongoose')
+import mongoose from 'mongoose'
 
 const orderItemSchema = new mongoose.Schema({
     productId: {
@@ -29,16 +29,36 @@ const orderSchema = new mongoose.Schema({
     user: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
-        required: [true, 'Order must belong to a user']
+        required: true
     },
-    items: [orderItemSchema],
+    items: {
+        type: [orderItemSchema],
+        required: true
+    },
     shippingAddress: {
-        fullName:{ type: String, required: true },
-        phone:{ type: String, required: true },
-        country:{ type: String, required: true },
-        city:{ type: String, required: true },
-        address:{ type: String, required: true },
-        postalCode:{ type: String }
+        fullName:{ 
+            type: String, 
+            required: true 
+        },
+        phone:{ 
+            type: String, 
+            required: true 
+        },
+        country:{ 
+            type: String, 
+            required: true 
+        },
+        city:{ 
+            type: String, 
+            required: true 
+        },
+        address:{ 
+            type: String, 
+            required: true 
+        },
+        postalCode:{ 
+            type: String 
+        }
     },
     paymentMethod:{
         type: String,
@@ -55,16 +75,14 @@ const orderSchema = new mongoose.Schema({
     },
     subtotal: {
        type: Number,
-       required: [true, 'Subtotal is required']
+       required: true
     },
     shippingFee: {
         type: Number,
-        required: true,
         default: 0
     },
     tax: {
         type: Number,
-        required: true,
         default: 0
     },
     discount: {
@@ -73,7 +91,7 @@ const orderSchema = new mongoose.Schema({
     },
     totalPrice: {
         type: Number,
-        required: [true, 'Total Price is required']
+        required: true
     },
     status: {
         type: String,
@@ -97,9 +115,10 @@ const orderSchema = new mongoose.Schema({
         type: String,
         maxlength: [1000, 'Admin note cannot exceed 1000 characters']
     }
- },{ timestamps: true
+ }, { 
+    timestamps: true
 })
 
 const Order = mongoose.model('Order', orderSchema)
 
-module.exports = Order;
+export default Order
