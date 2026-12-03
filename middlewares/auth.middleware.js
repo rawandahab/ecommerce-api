@@ -1,7 +1,5 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User.model');
-
-
 const protect = async (req, res, next) => {
  
   const authHeader = req.headers.authorization;
@@ -14,9 +12,10 @@ const protect = async (req, res, next) => {
   let decoded;
 
   try {
-    
     decoded = jwt.verify(token, process.env.JWT_SECRET);
-  } catch (error) {
+  } 
+
+  catch (error) {
     return res.status(401).json({ success: false, message: 'Not authorized, invalid or expired token' });
   }
 
@@ -29,7 +28,9 @@ const protect = async (req, res, next) => {
 
     req.user = user; 
     next();          
-  } catch (error) {
+  } 
+  
+  catch (error) {
     next(error);     
   }
 };
