@@ -1,28 +1,28 @@
 import mongoose from "mongoose"
 
-const Otp_Schema=new mongoose.Schema({
+const otpSchema = new mongoose.Schema({
+  email: {
+    type: String,
+    unique: true,
+    trim: true,
+    lowercase: true,
+    required: true
+  },
+  otpHash: {
+    type: String,
+    required: true
+  },
+  expiresAt: {
+    type: Date,
+    required: true
+  },
+  attempts: {
+    type: Number,
+    default: 0,
+    min: 0
+  }
+});
 
-    email:{
-        type:String,
-        unique:true,
-        trim:true,
-        lowercase:true,
-        required:true
-    },
-    otp:{
-        type:String,
-        required:true,
-        
-    },
-    expiresAt:{
-        type:Date, // green is color of data type , Date is a data type
-          required:true,
+otpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-    },
-    userData:{
-type:Object
-    } 
-
-})
-// the large on         small one
-export default mongoose.model("OTP",Otp_Schema)
+export default mongoose.model("OTP", otpSchema);
