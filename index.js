@@ -8,11 +8,14 @@ dotenv.config()
 
 const app = express()
 
+
 app.use(express.json())
 app.use('/api/auth', authRoutes)
 app.use(errorHandler)
 
 connect()
+
+app.use("/api/auth", authRoutes);
 
 const port = process.env.PORT || 3000
 
