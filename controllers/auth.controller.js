@@ -1,9 +1,12 @@
 import crypto from "crypto";
 import Joi from "joi";
 import User from "../models/User.Model.js";
+import { sendPasswordResetEmail } from "../services/email.service.js";
 
 // 1. Forgot Password Controller
 export const forgotPassword = async (req, res) => {
+  let hashedToken;
+
   try {
     const schema = Joi.object({
       email: Joi.string().email().required(),
@@ -23,7 +26,7 @@ export const forgotPassword = async (req, res) => {
 
    
     const resetToken = crypto.randomBytes(32).toString("hex");
-    const hashedToken = crypto
+    hashedToken = crypto
       .createHash("sha256")
       .update(resetToken)
       .digest("hex");
@@ -32,25 +35,40 @@ export const forgotPassword = async (req, res) => {
     user.resetPasswordExpire = Date.now() + 15 * 60 * 1000; 
     await user.save({ validateBeforeSave: false });
 
+    const resetUrl = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+
+    await sendPasswordResetEmail({
+      email: user.email,
+      username: user.username,
+      resetUrl
+    });
 
 
     return res.status(200).json({
-      message: "Password reset token generated successfully",
-      resetToken,
+      message: "Password reset instructions have been sent to your email."
     });
   } catch (err) {
+  if (hashedToken) {
+    await User.updateOne(
+      { resetPasswordToken: hashedToken },
+      {
+        $unset: {
+          resetPasswordToken: 1,
+          resetPasswordExpire: 1
+        }
+      }
+    ).catch(() => {});
+  }
+
     return res.status(500).json({
-      message: "Server error during forgot password",
-      error: err.message,
+      message: "Server error during forgot password"
     });
   }
-};
-
 // 2. Reset Password Controller
 export const resetPassword = async (req, res) => {
   try {
     const schema = Joi.object({
-      password: Joi.string().min(6).required(),
+      password: Joi.string().min(8).required(),
       confirmPassword: Joi.string().valid(Joi.ref("password")).required().messages({
         "any.only": "Passwords do not match",
       }),
@@ -62,6 +80,9 @@ export const resetPassword = async (req, res) => {
     }
 
     const { token } = req.params;
+    if (!token || !/^[a-f\d]{64}$/i.test(token)) {
+      return res.status(400).json({message: "Invalid or expired password reset token"});
+    }
     const hashedToken = crypto
       .createHash("sha256")
       .update(token)
