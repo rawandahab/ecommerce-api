@@ -1,5 +1,7 @@
-const jwt = require('jsonwebtoken');
-const User = require('../models/User.model');
+import jwt from "jsonwebtoken";
+import User from "../models/User.Model.js";
+
+
 const protect = async (req, res, next) => {
  
   const authHeader = req.headers.authorization;
@@ -20,7 +22,7 @@ const protect = async (req, res, next) => {
   }
 
   try {
-    const user = await User.findById(decoded.id);
+    const user = await User.findById(decoded.sub);
 
     if (!user) {
       return res.status(401).json({ success: false, message: 'User no longer exists' });
@@ -42,4 +44,5 @@ const adminOnly = (req, res, next) => {
   next();
 };
 
-module.exports = { protect, adminOnly };
+
+export { protect, adminOnly };
