@@ -2,6 +2,11 @@ import crypto from "crypto";
 import Joi from "joi";
 import User from "../models/User.Model.js";
 import { sendPasswordResetEmail } from "../services/email.service.js";
+import jwt from "jsonwebtoken";
+import OTP from "../models/OTP.model.js";
+import { registerUser } from "../services/auth.service.js";
+import { verifyOTP } from "../utils/otp.js";
+
 
 // 1. Forgot Password Controller
 export const forgotPassword = async (req, res) => {
@@ -64,6 +69,9 @@ export const forgotPassword = async (req, res) => {
       message: "Server error during forgot password"
     });
   }
+}
+
+
 // 2. Reset Password Controller
 export const resetPassword = async (req, res) => {
   try {
@@ -117,16 +125,8 @@ export const resetPassword = async (req, res) => {
     });
   }
 };
-import jwt from "jsonwebtoken";
-import OTP from "../models/OTP.model.js";
-import User from "../models/User.Model.js";
-import { registerUser } from "../services/auth.service.js";
-import { verifyOTP } from "../utils/otp.js";
 
-// ==========================================
-// Youssef: Register with OTP generation
-// and email sending
-// ==========================================
+
 
 export function createRegisterController(register = registerUser) {
   return async function registerController(req, res, next) {
@@ -146,9 +146,7 @@ export function createRegisterController(register = registerUser) {
 export const registerController = createRegisterController();
 
 
-// ==========================================
-// Mariam: Verify OTP and activate account
-// ==========================================
+
 
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_INVALID_MESSAGE = "Invalid or expired OTP";
@@ -255,11 +253,6 @@ export async function verifyOtp(req, res) {
   }
 }
 
-
-// ==========================================
-// Mariam: Login with JWT generation
-// ==========================================
-
 export async function login(req, res) {
   const email = normalizeEmail(req.body?.email);
   const password = req.body?.password;
@@ -328,3 +321,5 @@ export async function login(req, res) {
     });
   }
 }
+
+

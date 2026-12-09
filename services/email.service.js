@@ -1,4 +1,3 @@
-
 import nodemailer from "nodemailer";
 import { HttpError } from "../utils/http-error.js";
 
@@ -49,7 +48,7 @@ function createTransporter(env, createTransport) {
   return { transporter, from: config.from };
 }
 
-// Youssef: Registration verification email
+
 export function createEmailService({
   env = process.env,
   createTransport = nodemailer.createTransport
@@ -72,9 +71,7 @@ export function createEmailService({
   };
 }
 
-export const sendVerificationEmail = createEmailService();
 
-// Ganna: Password reset email
 export async function sendPasswordResetEmail({
   email,
   username,
@@ -100,3 +97,6 @@ export async function sendPasswordResetEmail({
     ].join("\n")
   });
 }
+
+
+export const sendVerificationEmail = createEmailService();
