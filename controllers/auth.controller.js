@@ -36,7 +36,7 @@ export async function verifyOtp(req, res) {
 
     if (!attempt) return res.status(400).json({ message: OTP_INVALID_MESSAGE });
 
-    const isValid = await verifyOTP(otp.trim(), attempt.otpHash);
+    const isValid = verifyOTP(email, otp.trim(), attempt.otpHash);
     if (!isValid) {
       if (attempt.attempts >= MAX_OTP_ATTEMPTS) {
         await OTP.deleteOne({ _id: attempt._id, attempts: { $gte: MAX_OTP_ATTEMPTS } });
