@@ -1,3 +1,4 @@
+
 import nodemailer from "nodemailer";
 import { HttpError } from "../utils/http-error.js";
 
@@ -34,22 +35,30 @@ export function assertSmtpConfiguration(env = process.env) {
   getSmtpConfig(env);
 }
 
+function createTransporter(env, createTransport) {
+  const config = getSmtpConfig(env);
+
+  const transporter = createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    requireTLS: config.requireTLS,
+    auth: config.auth
+  });
+
+  return { transporter, from: config.from };
+}
+
+// Youssef: Registration verification email
 export function createEmailService({
   env = process.env,
   createTransport = nodemailer.createTransport
 } = {}) {
   return async function sendVerificationEmail({ email, username, otp }) {
-    const config = getSmtpConfig(env);
-    const transporter = createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      requireTLS: config.requireTLS,
-      auth: config.auth
-    });
+    const { transporter, from } = createTransporter(env, createTransport);
 
     await transporter.sendMail({
-      from: config.from,
+      from,
       to: email,
       subject: "Verify your account",
       text: [
@@ -64,3 +73,30 @@ export function createEmailService({
 }
 
 export const sendVerificationEmail = createEmailService();
+
+// Ganna: Password reset email
+export async function sendPasswordResetEmail({
+  email,
+  username,
+  resetUrl
+}) {
+  const { transporter, from } = createTransporter(
+    process.env,
+    nodemailer.createTransport
+  );
+
+  await transporter.sendMail({
+    from,
+    to: email,
+    subject: "Reset your password",
+    text: [
+      `Hello ${username},`,
+      "",
+      "We received a request to reset your password.",
+      `Use this link to reset your password: ${resetUrl}`,
+      "",
+      "This link expires in 15 minutes.",
+      "If you did not request a password reset, ignore this email."
+    ].join("\n")
+  });
+}
