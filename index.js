@@ -2,8 +2,9 @@ import express from 'express'
 import dotenv from 'dotenv'
 import {connect} from './DB/mongoose.js'
 import authRoutes from './routes/auth.routes.js'
-import { errorHandler } from './middleware/error-handler.js'
+import { errorHandler } from './middlewares/error-handler.js'
 import userRoutes from "./routes/user.routes.js";
+import orderRoutes from "./routes/order.routes.js";
 
 dotenv.config()
 
@@ -13,6 +14,7 @@ const app = express()
 app.use(express.json())
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/orders", orderRoutes);
 app.use(errorHandler)
 
 connect()
