@@ -1,6 +1,18 @@
 
 import Joi from "joi";
 import User from "../models/User.Model.js";
+import Wishlist from "../models/Wishlist.model.js";
+
+async function getWishlistIds(userId) {
+  const wishlist = await Wishlist.findOne({ user: userId });
+
+  return (wishlist?.products ?? [])
+    .filter(Boolean)
+    .map((product) => {
+      const productId = product?._id ?? product;
+      return productId.toString();
+    });
+}
 
 
 
@@ -14,6 +26,8 @@ export const getProfile = async (req, res, next) => {
       });
     }
 
+    const wishlist = await getWishlistIds(user._id);
+
     return res.status(200).json({
       message: "Profile retrieved successfully",
       user: {
@@ -24,7 +38,7 @@ export const getProfile = async (req, res, next) => {
         avatar: user.avatar,
         role: user.role,
         addresses: user.addresses,
-        wishlist: user.wishlist,
+        wishlist,
         isVerified: user.isVerified
       }
     });
@@ -77,6 +91,10 @@ export const updateProfile = async (req, res, next) => {
       });
     }
 
+    // Resolve response data before the write so a Wishlist read failure cannot
+    // turn a committed profile update into an error response.
+    const wishlist = await getWishlistIds(user._id);
+
     if (value.username !== undefined) {
       user.username = value.username;
     }
@@ -105,7 +123,7 @@ export const updateProfile = async (req, res, next) => {
         avatar: user.avatar,
         role: user.role,
         addresses: user.addresses,
-        wishlist: user.wishlist,
+        wishlist,
         isVerified: user.isVerified
       }
     });

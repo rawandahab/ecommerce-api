@@ -131,11 +131,10 @@ export const resetPassword = async (req, res) => {
 export function createRegisterController(register = registerUser) {
   return async function registerController(req, res, next) {
     try {
-      const user = await register(req.body);
+      await register(req.body);
 
-      return res.status(201).json({
-        message: "Verification email sent. Please verify your account.",
-        user
+      return res.status(202).json({
+        message: "If this address can be registered, verification instructions will be sent."
       });
     } catch (error) {
       return next(error);
@@ -157,101 +156,118 @@ function normalizeEmail(email) {
     : "";
 }
 
-export async function verifyOtp(req, res) {
-  const email = normalizeEmail(req.body?.email);
-  const otp = req.body?.otp;
-
-  if (!email || typeof otp !== "string" || !otp.trim()) {
-    return res.status(400).json({
-      message: "Email and OTP are required"
-    });
-  }
-
-  try {
-    const record = await OTP.findOne({ email }).select("+otpHash");
-
-    if (!record) {
+export function createVerifyOtpController({
+  OTPModel = OTP,
+  UserModel = User,
+  verifyCode = verifyOTP,
+  now = Date.now
+} = {}) {
+  return async function verifyOtp(req, res) {
+    const schema = Joi.object({
+      email: Joi.string().trim().lowercase().email().required(),
+      otp: Joi.string().pattern(/^\d{6}$/).required(),
+      password: Joi.string().min(8).required()
+    }).unknown(false);
+    const { error, value } = schema.validate(req.body, { convert: true });
+    if (error) {
       return res.status(400).json({
-        message: OTP_INVALID_MESSAGE
+        message: "Email, OTP, and password are required and must be valid."
       });
     }
 
-    if (record.expiresAt.getTime() <= Date.now()) {
-      await OTP.deleteOne({ _id: record._id });
+    const email = normalizeEmail(value.email);
+    const otp = value.otp;
 
-      return res.status(400).json({
-        message: OTP_INVALID_MESSAGE
-      });
-    }
+    try {
+      const record = await OTPModel.findOne({ email }).select("+otpHash");
 
-    // Reserve an attempt atomically.
-    const attempt = await OTP.findOneAndUpdate(
-      {
-        _id: record._id,
-        expiresAt: { $gt: new Date() },
-        attempts: { $lt: MAX_OTP_ATTEMPTS }
-      },
-      {
-        $inc: { attempts: 1 }
-      },
-      {
-        new: true
-      }
-    ).select("+otpHash");
-
-    if (!attempt) {
-      return res.status(400).json({
-        message: OTP_INVALID_MESSAGE
-      });
-    }
-
-    // IMPORTANT: verifyOTP expects email, OTP, and stored hash.
-    const isValid = verifyOTP(email, otp.trim(), attempt.otpHash);
-
-    if (!isValid) {
-      if (attempt.attempts >= MAX_OTP_ATTEMPTS) {
-        await OTP.deleteOne({
-          _id: attempt._id,
-          attempts: { $gte: MAX_OTP_ATTEMPTS }
-        });
+      if (!record) {
+        return res.status(400).json({ message: OTP_INVALID_MESSAGE });
       }
 
-      return res.status(400).json({
-        message: OTP_INVALID_MESSAGE
-      });
-    }
-
-    const user = await User.findOneAndUpdate(
-      { email },
-      { $set: { isVerified: true } },
-      {
-        new: true,
-        runValidators: true
+      if (record.expiresAt.getTime() <= now()) {
+        await OTPModel.deleteOne({ _id: record._id, expiresAt: { $lte: new Date(now()) } });
+        return res.status(400).json({ message: OTP_INVALID_MESSAGE });
       }
-    );
 
-    if (!user) {
-      await OTP.deleteOne({ _id: attempt._id });
+      // Reserve a verification attempt atomically, retaining the existing expiry
+      // and five-attempt protections.
+      const attempt = await OTPModel.findOneAndUpdate(
+        {
+          _id: record._id,
+          expiresAt: { $gt: new Date(now()) },
+          attempts: { $lt: MAX_OTP_ATTEMPTS }
+        },
+        { $inc: { attempts: 1 } },
+        { new: true }
+      ).select("+otpHash");
 
-      return res.status(404).json({
-        message: "User not found"
-      });
+      if (!attempt) {
+        return res.status(400).json({ message: OTP_INVALID_MESSAGE });
+      }
+
+      if (!verifyCode(email, otp, attempt.otpHash)) {
+        if (attempt.attempts >= MAX_OTP_ATTEMPTS) {
+          await OTPModel.deleteOne({
+            _id: attempt._id,
+            attempts: { $gte: MAX_OTP_ATTEMPTS }
+          });
+        }
+        return res.status(400).json({ message: OTP_INVALID_MESSAGE });
+      }
+
+      // Only one concurrent request can claim this exact, still-valid OTP.
+      const consumed = await OTPModel.findOneAndDelete({
+        _id: attempt._id,
+        email,
+        expiresAt: { $gt: new Date(now()) },
+        attempts: attempt.attempts
+      }).select("+otpHash");
+      if (!consumed) {
+        return res.status(400).json({ message: OTP_INVALID_MESSAGE });
+      }
+
+      let user;
+      let previousPassword;
+      try {
+        user = await UserModel.findOne({ email }).select("+password");
+        if (!user || user.isVerified) {
+          return res.status(400).json({ message: OTP_INVALID_MESSAGE });
+        }
+        previousPassword = user.password;
+        user.password = value.password;
+        user.isVerified = true;
+        await user.save();
+      } catch (activationError) {
+        if (user) {
+          user.password = previousPassword;
+          user.isVerified = false;
+        }
+        // A failed save can have an ambiguous outcome if the connection drops
+        // after MongoDB commits. Restore the code only when a read confirms the
+        // account remains pending; otherwise preserve the consumed state.
+        const persistedUser = await UserModel.findOne({ email }).select("isVerified").catch(() => null);
+        if (!persistedUser?.isVerified) {
+          await OTPModel.create({
+            _id: consumed._id,
+            email: consumed.email,
+            otpHash: consumed.otpHash,
+            expiresAt: consumed.expiresAt,
+            attempts: Math.max(0, attempt.attempts - 1)
+          });
+        }
+        throw activationError;
+      }
+
+      return res.status(200).json({ message: "Account verified successfully" });
+    } catch (error) {
+      console.error("OTP verification failed:", error);
+      return res.status(500).json({ message: "Unable to verify OTP" });
     }
-
-    await OTP.deleteOne({ _id: attempt._id });
-
-    return res.status(200).json({
-      message: "Account verified successfully"
-    });
-
-  } catch (error) {
-    console.error("OTP verification failed:", error);
-
-    return res.status(500).json({
-      message: "Unable to verify OTP"
-    });
-  }
+  };
 }
+
+export const verifyOtp = createVerifyOtpController();
 
 export async function login(req, res) {
   const email = normalizeEmail(req.body?.email);
