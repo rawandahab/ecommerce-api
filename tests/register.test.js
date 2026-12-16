@@ -2,7 +2,7 @@ import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createRegisterController } from "../controllers/auth.controller.js";
-import { errorHandler } from "../middleware/error-handler.js";
+import { errorHandler } from "../middlewares/error-handler.js";
 import { createAuthRouter } from "../routes/auth.routes.js";
 import { createRegistrationService } from "../services/auth.service.js";
 import { hashOTP } from "../utils/otp.js";
@@ -92,7 +92,7 @@ function createTestRegistrationService(models, sendVerificationEmail = jest.fn()
   });
 }
 
-describe("POST /api/auth/register", () => {
+describe("POST /api/auth/register/send-otp", () => {
   beforeEach(() => {
     process.env.OTP_SECRET = "test-only-otp-secret-for-register-flow";
   });
@@ -103,7 +103,7 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models, sendVerificationEmail);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: " YOUSSEF@example.com ",
@@ -146,13 +146,13 @@ describe("POST /api/auth/register", () => {
     const app = createTestApp(register);
 
     const missingEmail = await request(app)
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({ username: "Youssef", password: "StrongPass123" });
     const malformedEmail = await request(app)
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({ username: "Youssef", email: "not-an-email", password: "StrongPass123" });
     const unexpectedRole = await request(app)
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
@@ -180,7 +180,7 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models, sendVerificationEmail);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
@@ -205,7 +205,7 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
@@ -222,7 +222,7 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models, sendVerificationEmail);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
@@ -242,7 +242,7 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
@@ -266,7 +266,7 @@ describe("POST /api/auth/register", () => {
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
