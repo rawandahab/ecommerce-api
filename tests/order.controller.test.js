@@ -7,6 +7,7 @@ const mocks = {
   productFindOne: jest.fn(),
   productUpdateOne: jest.fn(),
   orderCreate: jest.fn(),
+  claimValidCouponByIdForCheckout: jest.fn(),
   sendOrderConfirmationEmail: jest.fn()
 };
 
@@ -21,6 +22,9 @@ jest.unstable_mockModule("../models/product.js", () => ({
 }));
 jest.unstable_mockModule("../models/order.js", () => ({
   default: { create: mocks.orderCreate }
+}));
+jest.unstable_mockModule("../services/coupon.service.js", () => ({
+  couponService: { claimValidByIdForCheckout: mocks.claimValidCouponByIdForCheckout }
 }));
 jest.unstable_mockModule("../services/email.service.js", () => ({
   sendOrderConfirmationEmail: mocks.sendOrderConfirmationEmail
@@ -101,6 +105,7 @@ describe("createOrder controller", () => {
 
   afterEach(() => {
     errorLog.mockRestore();
+    jest.useRealTimers();
   });
 
   it("sends one confirmation after the transaction resolves", async () => {
@@ -156,6 +161,164 @@ describe("createOrder controller", () => {
     expect(mocks.cartUpdateOne).not.toHaveBeenCalled();
     expect(mocks.sendOrderConfirmationEmail).not.toHaveBeenCalled();
     expect(events).toEqual([]);
+  });
+
+  it("revalidates a cart coupon inside the transaction and uses the current order subtotal", async () => {
+    cart.couponId = "coupon-123";
+    const validityStart = new Date(Date.now() - 60_000);
+    const validityEnd = new Date(Date.now() + 60_000);
+    mocks.claimValidCouponByIdForCheckout.mockImplementation(async (_id, now) => {
+      expect(now).toBeInstanceOf(Date);
+      expect(now.getTime()).toBeGreaterThanOrEqual(validityStart.getTime());
+      expect(now.getTime()).toBeLessThan(validityEnd.getTime());
+      return {
+        _id: "coupon-123",
+        code: "SAVE25",
+        discountType: "percentage",
+        discountValue: 25
+      };
+    });
+
+    await createOrder(req, res, next);
+
+    expect(mocks.claimValidCouponByIdForCheckout).toHaveBeenCalledWith(
+      "coupon-123",
+      expect.any(Date),
+      session
+    );
+    expect(mocks.orderCreate.mock.calls[0][0][0]).toMatchObject({
+      subtotal: 40,
+      discount: 10,
+      totalPrice: 85.6
+    });
+    expect(mocks.cartUpdateOne).toHaveBeenCalledWith(
+      { _id: "cart-123", user: "user-123" },
+      { $unset: { couponId: 1, coupon: 1 } },
+      { session }
+    );
+  });
+
+  it("uses a fresh expiration timestamp when a transaction attempt is retried", async () => {
+    jest.useFakeTimers();
+    const transactionStart = new Date("2026-06-01T12:00:00.000Z");
+    const couponExpiry = new Date("2026-06-01T12:00:01.000Z");
+    jest.setSystemTime(transactionStart);
+    cart.couponId = "coupon-123";
+    const expiredError = Object.assign(new Error("Coupon is invalid or expired."), {
+      statusCode: 400,
+      expose: true
+    });
+    const observedTimes = [];
+    mocks.claimValidCouponByIdForCheckout
+      .mockImplementationOnce(async (_id, now) => {
+        observedTimes.push(now);
+        return { _id: "coupon-123", discountType: "fixed", discountValue: 5 };
+      })
+      .mockImplementationOnce(async (_id, now) => {
+        observedTimes.push(now);
+        if (now >= couponExpiry) throw expiredError;
+        return { _id: "coupon-123", discountType: "fixed", discountValue: 5 };
+      });
+    session.withTransaction.mockImplementation(async (callback) => {
+      const originalItems = cart.items;
+      await callback();
+      // Model a transient commit failure, then a retry after the coupon expires.
+      cart.items = originalItems;
+      jest.setSystemTime(couponExpiry);
+      await callback();
+    });
+
+    await createOrder(req, res, next);
+
+    expect(observedTimes).toEqual([transactionStart, couponExpiry]);
+    expect(mocks.claimValidCouponByIdForCheckout).toHaveBeenCalledTimes(2);
+    expect(next).toHaveBeenCalledWith(expiredError);
+    expect(mocks.sendOrderConfirmationEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects a coupon that is already expired when validation occurs", async () => {
+    jest.useFakeTimers();
+    const expiry = new Date("2026-06-01T12:00:00.000Z");
+    jest.setSystemTime(expiry);
+    cart.couponId = "coupon-expired";
+    const expiredError = Object.assign(new Error("Coupon is invalid or expired."), {
+      statusCode: 400,
+      expose: true
+    });
+    mocks.claimValidCouponByIdForCheckout.mockImplementation(async (_id, now) => {
+      expect(now).toEqual(expiry);
+      throw expiredError;
+    });
+
+    await createOrder(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(expiredError);
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
+    expect(mocks.sendOrderConfirmationEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid cart coupon before order, stock, cart, or email writes", async () => {
+    cart.couponId = "coupon-expired";
+    const couponError = Object.assign(new Error("Coupon is invalid or expired."), {
+      statusCode: 400,
+      expose: true
+    });
+    mocks.claimValidCouponByIdForCheckout.mockRejectedValue(couponError);
+
+    await createOrder(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(couponError);
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
+    expect(mocks.productUpdateOne).not.toHaveBeenCalled();
+    expect(cart.save).not.toHaveBeenCalled();
+    expect(mocks.cartUpdateOne).not.toHaveBeenCalled();
+    expect(mocks.sendOrderConfirmationEmail).not.toHaveBeenCalled();
+  });
+
+  it("ignores and clears an untrusted legacy embedded coupon snapshot", async () => {
+    cart.coupon = { code: "OLD", discountType: "fixed", discountValue: 40 };
+
+    await createOrder(req, res, next);
+
+    expect(mocks.claimValidCouponByIdForCheckout).not.toHaveBeenCalled();
+    expect(mocks.orderCreate.mock.calls[0][0][0]).toMatchObject({ discount: 0, totalPrice: 95.6 });
+    expect(mocks.cartUpdateOne).toHaveBeenCalledWith(
+      { _id: "cart-123", user: "user-123" },
+      { $unset: { couponId: 1, coupon: 1 } },
+      { session }
+    );
+  });
+
+  it("does not create an order after a mocked transaction retry observes coupon deactivation", async () => {
+    cart.couponId = "coupon-123";
+    const writeConflict = Object.assign(new Error("concurrent coupon update"), {
+      hasErrorLabel: (label) => label === "TransientTransactionError"
+    });
+    const deactivatedCoupon = Object.assign(new Error("Coupon is invalid or expired."), {
+      statusCode: 400,
+      expose: true
+    });
+    mocks.claimValidCouponByIdForCheckout
+      .mockRejectedValueOnce(writeConflict)
+      .mockRejectedValueOnce(deactivatedCoupon);
+    session.withTransaction.mockImplementation(async (callback) => {
+      try {
+        await callback();
+      } catch (error) {
+        if (!error.hasErrorLabel?.("TransientTransactionError")) throw error;
+        await callback();
+      }
+    });
+
+    await createOrder(req, res, next);
+
+    expect(mocks.claimValidCouponByIdForCheckout).toHaveBeenCalledTimes(2);
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
+    expect(mocks.productUpdateOne).not.toHaveBeenCalled();
+    expect(cart.save).not.toHaveBeenCalled();
+    expect(mocks.cartUpdateOne).not.toHaveBeenCalled();
+    expect(mocks.sendOrderConfirmationEmail).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(deactivatedCoupon);
   });
 
   it("keeps the successful order response when email delivery fails", async () => {

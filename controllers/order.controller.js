@@ -2,11 +2,11 @@ import mongoose from "mongoose";
 import Cart from "../models/cart.js";
 import Order from "../models/order.js";
 import Product from "../models/product.js";
+import { couponService } from "../services/coupon.service.js";
+import { getCurrentCartPricing } from "../services/cart-pricing.service.js";
 import { sendOrderConfirmationEmail } from "../services/email.service.js";
+import { calculateCouponDiscount, roundMoney } from "../utils/discount.js";
 import { HttpError } from "../utils/http-error.js";
-import { hasAtMostTwoDecimalPlaces } from "../utils/money.js";
-
-const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 function handleOrderError(error, next) {
   if (error?.name === "ValidationError" || error?.name === "CastError") {
@@ -27,60 +27,16 @@ export const createOrder = async (req, res, next) => {
         throw new HttpError(400, "Cart is empty");
       }
 
-      const items = [];
-      let subtotal = 0;
-
-      for (const cartItem of cart.items) {
-        const product = await Product.findOne({
-          _id: cartItem.product,
-          isActive: true
-        }).session(session);
-
-        if (!product) {
-          throw new HttpError(404, "Product not found or inactive");
-        }
-
-        if (product.stock < cartItem.quantity) {
-          throw new HttpError(409, `Not enough stock for ${product.name}`);
-        }
-
-        const price = product.discountPrice > 0
-          ? product.discountPrice
-          : product.price;
-
-        if (!hasAtMostTwoDecimalPlaces(price)) {
-          throw new HttpError(400, "Product price must have no more than two decimal places");
-        }
-
-        const image = product.images?.[0]?.url;
-
-        if (!image) {
-          throw new HttpError(400, `Product ${product.name} has no image`);
-        }
-
-        items.push({
-          productId: product._id,
-          title: product.name,
-          image,
-          price,
-          quantity: cartItem.quantity
-        });
-        subtotal += price * cartItem.quantity;
-      }
-
-      subtotal = roundMoney(subtotal);
+      const { items, subtotal } = await getCurrentCartPricing(cart.items, {
+        session,
+        checkStock: true
+      });
       const shippingFee = subtotal >= 1000 ? 0 : 50;
       const tax = roundMoney(subtotal * 0.14);
-      const couponValue = cart.coupon?.discountValue || 0;
-      let discount = 0;
-
-      if (cart.coupon?.discountType === "percentage") {
-        discount = (subtotal * couponValue) / 100;
-      } else if (cart.coupon?.discountType === "fixed") {
-        discount = couponValue;
-      }
-
-      discount = roundMoney(Math.min(Math.max(discount, 0), subtotal));
+      const coupon = cart.couponId
+        ? await couponService.claimValidByIdForCheckout(cart.couponId, new Date(), session)
+        : null;
+      const discount = calculateCouponDiscount(subtotal, coupon);
       const totalPrice = roundMoney(subtotal + shippingFee + tax - discount);
 
       const [createdOrder] = await Order.create([{
@@ -116,8 +72,8 @@ export const createOrder = async (req, res, next) => {
       cart.items = [];
       await cart.save({ session });
       await Cart.updateOne(
-        { _id: cart._id },
-        { $unset: { coupon: 1 } },
+        { _id: cart._id, user: req.user._id },
+        { $unset: { couponId: 1, coupon: 1 } },
         { session }
       );
     });

@@ -5,6 +5,8 @@ import authRoutes from './routes/auth.routes.js'
 import { errorHandler } from './middlewares/error-handler.js'
 import userRoutes from "./routes/user.routes.js";
 import orderRoutes from "./routes/order.routes.js";
+import couponRoutes from "./routes/coupon.routes.js";
+import cartRoutes from "./routes/cart.routes.js";
 
 dotenv.config()
 
@@ -15,6 +17,8 @@ app.use(express.json())
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/coupons", couponRoutes);
+app.use("/api/cart", cartRoutes);
 app.use(errorHandler)
 
 connect()
