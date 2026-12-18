@@ -5,6 +5,10 @@ import authRoutes from './routes/auth.routes.js'
 import { errorHandler } from './middlewares/error-handler.js'
 import userRoutes from "./routes/user.routes.js";
 import cartRoutes from "./routes/cartRoutes.js";
+import uploadRoutes from "./routes/upload.routes.js";
+import adminRoutes from './routes/adminRoutes.js';
+import orderRoutes from "./routes/order.routes.js";
+import productRoutes from "./routes/product.routes.js";
 
 dotenv.config()
 
@@ -14,8 +18,12 @@ app.use(express.json())
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/cart", cartRoutes);
+app.use("/api/upload", uploadRoutes); //the upload route must come before errorHandler. Express runs things top to bottom.
+app.use('/api/admin', adminRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/products", productRoutes);
 app.use(errorHandler)
-
+//
 connect()
 
 const port = process.env.PORT || 3000

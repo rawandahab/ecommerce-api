@@ -19,4 +19,5 @@ router.delete("/item/:productId", cartController.removeItemFromCart);
 router.post("/coupon", validateApplyCoupon, cartController.applyCoupon);
 router.delete("/coupon", cartController.removeCoupon);
 
+
 export default router;
