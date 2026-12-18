@@ -2,7 +2,7 @@ import express from 'express'
 import dotenv from 'dotenv'
 import {connect} from './DB/mongoose.js'
 import authRoutes from './routes/auth.routes.js'
-import { errorHandler } from './middleware/error-handler.js'
+import { errorHandler } from './middlewares/error-handler.js'
 import userRoutes from "./routes/user.routes.js";
 
 dotenv.config()
