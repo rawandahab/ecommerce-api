@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import Order from "../models/order.js";
-
+import { sendOrderStatusEmail } from "../services/email.service.js";
 const STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"];
 
 const ALLOWED_TRANSITIONS = {
@@ -127,9 +127,24 @@ export const updateOrderStatus = async (req, res, next) => {
     if (status === "cancelled") order.cancelledAt = new Date();
     if (adminNote !== undefined) order.adminNote = adminNote;
 
-    await order.save();
+       await order.save();
 
-    res.status(200).json({ success: true, order });
+    let emailSent = false;
+    if (order.user?.email) {
+      try {
+        await sendOrderStatusEmail({
+          email: order.user.email,
+          username: order.user.username,
+          orderId: order._id.toString(),
+          status: order.status,
+          adminNote: order.adminNote,
+        });
+        emailSent = true;
+      } catch (err) {
+        console.error("Order status email failed:", err.message);
+      }
+    }
+    res.status(200).json({ success: true, emailSent, order });
   } catch (err) {
     next(err);
   }
