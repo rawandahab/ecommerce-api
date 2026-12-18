@@ -6,10 +6,11 @@ import {
   verifyOtp,
   login,
 } from "../controllers/auth.controller.js";
+import { registerController, verifyOtp, login } from "../controllers/auth.controller.js";
 import { validateRegistration } from "../validators/auth.validator.js";
 import { authRateLimiters } from "../middlewares/auth-rate-limit.middleware.js";
 
-export function createAuthRouter(
+export function createAuthRouter(registerHandler = registerController) {
   registerHandler = registerController,
   rateLimiters = authRateLimiters
 ) {
@@ -17,6 +18,9 @@ export function createAuthRouter(
 
   router.post("/forgot-password", forgotPassword);
   router.post("/reset-password/:token", resetPassword);
+  router.post("/register/send-otp", validateRegistration, registerHandler);
+  router.post("/verify-otp", verifyOtp);
+  router.post("/login", login);
   router.post(
     "/register/send-otp",
     rateLimiters.register.ip,

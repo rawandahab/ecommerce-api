@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import slugify from "slugify";
+import { hasAtMostTwoDecimalPlaces } from "../utils/money.js";
 
 const productSchema = new mongoose.Schema({
     name: {
@@ -22,21 +23,32 @@ const productSchema = new mongoose.Schema({
         required: true,
         trim: true
     },
+    // Query-based price updates must use { runValidators: true } to enforce this rule.
     price: {
         type: Number,
         required: true,
-        min: 0
+        min: 0,
+        validate: {
+            validator: hasAtMostTwoDecimalPlaces,
+            message: "Price must have no more than two decimal places"
+        }
     },
     discountPrice: {
         type: Number,
         default: 0,
         min: 0,
-        validate: {
-            validator: function (value) {
-                return value === 0 || value < this.price;
+        validate: [
+            {
+                validator: hasAtMostTwoDecimalPlaces,
+                message: "Discount price must have no more than two decimal places"
             },
-            message: "Discount price must be less than the original price"
-        }
+            {
+                validator: function (value) {
+                    return value === 0 || value < this.price;
+                },
+                message: "Discount price must be less than the original price"
+            }
+        ]
     },
     stock: {
         type: Number,

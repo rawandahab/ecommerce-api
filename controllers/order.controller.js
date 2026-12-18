@@ -2,7 +2,9 @@ import mongoose from "mongoose";
 import Cart from "../models/cart.js";
 import Order from "../models/order.js";
 import Product from "../models/product.js";
+import { sendOrderConfirmationEmail } from "../services/email.service.js";
 import { HttpError } from "../utils/http-error.js";
+import { hasAtMostTwoDecimalPlaces } from "../utils/money.js";
 
 const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -45,6 +47,11 @@ export const createOrder = async (req, res, next) => {
         const price = product.discountPrice > 0
           ? product.discountPrice
           : product.price;
+
+        if (!hasAtMostTwoDecimalPlaces(price)) {
+          throw new HttpError(400, "Product price must have no more than two decimal places");
+        }
+
         const image = product.images?.[0]?.url;
 
         if (!image) {
@@ -115,7 +122,21 @@ export const createOrder = async (req, res, next) => {
       );
     });
 
-    // TODO(Person 2): send order confirmation email
+    try {
+      await sendOrderConfirmationEmail({
+        email: req.user.email,
+        username: req.user.username,
+        order
+      });
+    } catch (error) {
+      const errorCode = typeof error?.code === "string" && /^[A-Z0-9_-]{1,64}$/i.test(error.code)
+        ? error.code
+        : "ORDER_CONFIRMATION_EMAIL_FAILED";
+      console.error("Order confirmation email failed.", {
+        orderId: order?._id?.toString(),
+        errorCode
+      });
+    }
     return res.status(201).json({ message: "Order created successfully", order });
   } catch (error) {
     return handleOrderError(error, next);

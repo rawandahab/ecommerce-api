@@ -11,7 +11,7 @@ const shippingAddressSchema = Joi.object({
 
 export const createOrderSchema = Joi.object({
   shippingAddress: shippingAddressSchema.required(),
-  paymentMethod: Joi.string().valid("cash", "stripe").default("cash"),
+  paymentMethod: Joi.string().valid("cash", "paypal", "paymob").default("cash"),
   customerNote: Joi.string().trim().max(1000).optional()
 }).unknown(false);
 
