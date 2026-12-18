@@ -1,4 +1,5 @@
 import express from 'express'
+import searchRoutes from "./routes/search.routes.js";
 import dotenv from 'dotenv'
 import {connect} from './DB/mongoose.js'
 import authRoutes from './routes/auth.routes.js'
@@ -17,8 +18,9 @@ const app = express()
 app.use(express.json())
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
-app.use("/api/cart", cartRoutes);
 app.use("/api/upload", uploadRoutes); //the upload route must come before errorHandler. Express runs things top to bottom.
+app.use("/api/search", searchRoutes);
+app.use("/api/cart", cartRoutes);
 app.use('/api/admin', adminRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/products", productRoutes);
