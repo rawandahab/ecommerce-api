@@ -3,7 +3,6 @@ import Joi from "joi";
 export const registerSchema = Joi.object({
   username: Joi.string().trim().required(),
   email: Joi.string().trim().lowercase().email().required(),
-  password: Joi.string().required(),
   phone: Joi.string().trim().optional()
 }).unknown(false);
 
