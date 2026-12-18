@@ -17,7 +17,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand"
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
+    "ensure:coupon-index": "node scripts/ensure-coupon-index.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
