@@ -100,3 +100,41 @@ export async function sendPasswordResetEmail({
 
 
 export const sendVerificationEmail = createEmailService();
+const STATUS_MESSAGES = {
+  confirmed: "Your order has been confirmed.",
+  processing: "Your order is being prepared.",
+  shipped: "Your order has been shipped and is on its way.",
+  delivered: "Your order has been delivered. We hope you enjoy it!",
+  cancelled: "Your order has been cancelled.",
+  returned: "Your order has been marked as returned.",
+};
+
+export async function sendOrderStatusEmail({
+  email,
+  username,
+  orderId,
+  status,
+  adminNote
+}) {
+  const { transporter, from } = createTransporter(
+    process.env,
+    nodemailer.createTransport
+  );
+
+  const lines = [
+    `Hello ${username},`,
+    "",
+    STATUS_MESSAGES[status] || `Your order status is now: ${status}.`,
+    "",
+    `Order number: ${orderId}`,
+    `New status: ${status}`
+  ];
+  if (adminNote) lines.push("", `Note from the store: ${adminNote}`);
+
+  await transporter.sendMail({
+    from,
+    to: email,
+    subject: `Order update: ${status}`,
+    text: lines.join("\n")
+  });
+}

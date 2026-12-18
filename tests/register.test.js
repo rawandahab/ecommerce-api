@@ -2,7 +2,7 @@ import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createRegisterController } from "../controllers/auth.controller.js";
-import { errorHandler } from "../middleware/error-handler.js";
+import { errorHandler } from "../middlewares/error-handler.js";
 import { createAuthRouter } from "../routes/auth.routes.js";
 import { createRegistrationService } from "../services/auth.service.js";
 import { hashOTP } from "../utils/otp.js";
@@ -78,7 +78,13 @@ function createFakeModels() {
 function createTestApp(register) {
   const app = express();
   app.use(express.json());
-  app.use("/api/auth", createAuthRouter(createRegisterController(register)));
+  const pass = (_req, _res, next) => next();
+  const rateLimiters = {
+    register: { ip: pass, email: pass },
+    login: { ip: pass, email: pass },
+    verifyOtp: { ip: pass, email: pass }
+  };
+  app.use("/api/auth", createAuthRouter(createRegisterController(register), rateLimiters));
   app.use(errorHandler);
   return app;
 }
@@ -92,33 +98,32 @@ function createTestRegistrationService(models, sendVerificationEmail = jest.fn()
   });
 }
 
-describe("POST /api/auth/register", () => {
+describe("POST /api/auth/register/send-otp", () => {
   beforeEach(() => {
     process.env.OTP_SECRET = "test-only-otp-secret-for-register-flow";
   });
 
-  it("creates an unverified user, stores only the OTP hash, and sends the OTP", async () => {
+  it("creates a pending user with an unselected server password and sends the OTP", async () => {
     const models = createFakeModels();
     const sendVerificationEmail = jest.fn().mockResolvedValue({});
     const register = createTestRegistrationService(models, sendVerificationEmail);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: " YOUSSEF@example.com ",
-        password: "StrongPass123",
         phone: "01000000000"
       });
 
-    expect(response.status).toBe(201);
-    expect(response.body.user).toMatchObject({
-      username: "Youssef",
-      email: "youssef@example.com",
-      phone: "01000000000",
-      isVerified: false
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({
+      message: "If this address can be registered, verification instructions will be sent."
     });
     expect(models.users).toHaveLength(1);
+    expect(models.users[0].password).not.toBe("StrongPass123");
+    expect(models.users[0].password).toMatch(/^[a-f\d]{64}$/i);
+    expect(models.users[0]).toMatchObject({ username: "Youssef", email: "youssef@example.com", isVerified: false });
     expect(models.users[0].role).toBeUndefined();
     expect(models.otpDocuments).toHaveLength(1);
     expect(models.otpDocuments[0]).toMatchObject({
@@ -137,37 +142,39 @@ describe("POST /api/auth/register", () => {
     expect(JSON.stringify(response.body)).not.toContain("012345");
     expect(JSON.stringify(response.body)).not.toContain(models.otpDocuments[0].otpHash);
     expect(JSON.stringify(response.body)).not.toContain("StrongPass123");
-    expect(response.body.user).not.toHaveProperty("password");
   });
 
-  it("rejects missing and malformed fields and unexpected privilege fields", async () => {
+  it("rejects missing and malformed fields, submitted passwords, and unexpected privilege fields", async () => {
     const models = createFakeModels();
     const register = createTestRegistrationService(models);
     const app = createTestApp(register);
 
     const missingEmail = await request(app)
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({ username: "Youssef", password: "StrongPass123" });
     const malformedEmail = await request(app)
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({ username: "Youssef", email: "not-an-email", password: "StrongPass123" });
     const unexpectedRole = await request(app)
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
-        password: "StrongPass123",
         role: "admin"
       });
+    const submittedPassword = await request(app)
+      .post("/api/auth/register/send-otp")
+      .send({ username: "Youssef", email: "youssef@example.com", password: "AttackerChosen123" });
 
     expect(missingEmail.status).toBe(400);
     expect(malformedEmail.status).toBe(400);
     expect(unexpectedRole.status).toBe(400);
+    expect(submittedPassword.status).toBe(400);
     expect(models.users).toHaveLength(0);
     expect(models.otpDocuments).toHaveLength(0);
   });
 
-  it("returns 409 for an existing user without altering it", async () => {
+  it("returns the same generic response for an existing unverified user", async () => {
     const models = createFakeModels();
     const existing = new models.UserModel({
       username: "Existing",
@@ -180,16 +187,16 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models, sendVerificationEmail);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
-        password: "StrongPass123"
       });
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ message: "If this address can be registered, verification instructions will be sent." });
     expect(models.users).toEqual([existing]);
-    expect(sendVerificationEmail).not.toHaveBeenCalled();
+    expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
   });
 
   it("handles a concurrent duplicate-key error without deleting the winning user", async () => {
@@ -205,14 +212,13 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
-        password: "StrongPass123"
       });
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(202);
     expect(models.users).toEqual([existing]);
   });
 
@@ -222,11 +228,10 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models, sendVerificationEmail);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
-        password: "StrongPass123"
       });
 
     expect(response.status).toBe(503);
@@ -242,11 +247,10 @@ describe("POST /api/auth/register", () => {
     const register = createTestRegistrationService(models);
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
-        password: "StrongPass123"
       });
 
     expect(response.status).toBe(500);
@@ -266,11 +270,10 @@ describe("POST /api/auth/register", () => {
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
 
     const response = await request(createTestApp(register))
-      .post("/api/auth/register")
+      .post("/api/auth/register/send-otp")
       .send({
         username: "Youssef",
         email: "youssef@example.com",
-        password: "StrongPass123"
       });
 
     expect(response.status).toBe(500);
