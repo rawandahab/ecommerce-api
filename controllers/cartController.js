@@ -1,5 +1,7 @@
 import Cart from "../models/cart.js";
 import Product from "../models/product.js";
+import { getApplicableCoupon } from "../services/coupon.service.js";
+import { HttpError } from "../utils/http-error.js";
 
 
 const getProductImage = (product) => {
@@ -13,7 +15,7 @@ const getProductImage = (product) => {
 };
 
 // 1. GET /cart 
-export const getCart = async (req, res) => {
+export const getCart = async (req, res, next) => {
   try {
     let cart = await Cart.findOne({ user: req.user._id }).populate(
       "items.product",
@@ -29,15 +31,12 @@ export const getCart = async (req, res) => {
       data: cart,
     });
   } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
+    return next(error);
   }
 };
 
 // 2. POST /cart 
-export const addItemToCart = async (req, res) => {
+export const addItemToCart = async (req, res, next) => {
   try {
     const { productId, quantity = 1 } = req.body;
     const qty = Number(quantity);
@@ -112,15 +111,12 @@ export const addItemToCart = async (req, res) => {
       data: cart,
     });
   } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
+    return next(error);
   }
 };
 
 // 3. PATCH /cart/item 
-export const updateItemQuantity = async (req, res) => {
+export const updateItemQuantity = async (req, res, next) => {
   try {
     const { productId, quantity } = req.body;
     const qty = Number(quantity);
@@ -186,15 +182,12 @@ export const updateItemQuantity = async (req, res) => {
       data: cart,
     });
   } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
+    return next(error);
   }
 };
 
 // 4. DELETE /cart/item/:productId 
-export const removeItemFromCart = async (req, res) => {
+export const removeItemFromCart = async (req, res, next) => {
   try {
     const { productId } = req.params;
 
@@ -230,101 +223,103 @@ export const removeItemFromCart = async (req, res) => {
       data: cart,
     });
   } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
+    return next(error);
   }
 };
 
-// 5. POST /cart/coupon 
-export const applyCoupon = async (req, res) => {
-  try {
-    const { code, discountType, discountValue } = req.body;
-    const value = Number(discountValue);
+// 5. POST /cart/coupon
+export function createApplyCouponController({
+  CartModel = Cart,
+  findCoupon = getApplicableCoupon
+} = {}) {
+  return async function applyCoupon(req, res, next) {
+    try {
+      const userId = req.user._id;
+      const cart = await CartModel.findOne({ user: userId });
 
-    if (!code || !discountType || Number.isNaN(value) || value < 0) {
-      return res.status(400).json({
-        status: "fail",
-        message: "code, discountType (percentage/fixed), and valid discountValue are required",
+      if (!cart || cart.items.length === 0) {
+        return res.status(400).json({
+          status: "fail",
+          message: "Cannot apply coupon to an empty cart"
+        });
+      }
+
+      const coupon = await findCoupon(req.body.code);
+      const updatedCart = await CartModel.findOneAndUpdate(
+        { user: userId, "items.0": { $exists: true } },
+        {
+          $set: {
+            coupon: {
+              code: coupon.code,
+              discountType: coupon.discountType,
+              discountValue: coupon.discountValue
+            }
+          }
+        },
+        { new: true, runValidators: true }
+      );
+
+      if (!updatedCart) {
+        return res.status(400).json({
+          status: "fail",
+          message: "Cannot apply coupon to an empty cart"
+        });
+      }
+
+      await updatedCart.populate("items.product", "name price stock image images");
+
+      return res.status(200).json({
+        status: "success",
+        message: "Coupon applied successfully",
+        data: updatedCart
       });
-    }
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return res.status(error.statusCode).json({
+          status: "fail",
+          message: error.message
+        });
+      }
 
-    if (!["percentage", "fixed"].includes(discountType)) {
-      return res.status(400).json({
-        status: "fail",
-        message: "discountType must be either 'percentage' or 'fixed'",
+      return next(error);
+    }
+  };
+}
+
+export const applyCoupon = createApplyCouponController();
+
+// 6. DELETE /cart/coupon
+export function createRemoveCouponController({ CartModel = Cart } = {}) {
+  return async function removeCoupon(req, res, next) {
+    try {
+      const cart = await CartModel.findOne({ user: req.user._id });
+      if (!cart) {
+        return res.status(404).json({
+          status: "fail",
+          message: "Cart not found"
+        });
+      }
+
+      cart.coupon = undefined;
+
+      await cart.save();
+      await cart.populate("items.product", "name price stock image images");
+
+      return res.status(200).json({
+        status: "success",
+        message: "Coupon removed successfully",
+        data: cart
       });
+    } catch (error) {
+      return next(error);
     }
+  };
+}
 
-    if (discountType === "percentage" && value > 100) {
-      return res.status(400).json({
-        status: "fail",
-        message: "Percentage discount cannot exceed 100",
-      });
-    }
-
-    const cart = await Cart.findOne({ user: req.user._id });
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({
-        status: "fail",
-        message: "Cannot apply coupon to an empty cart",
-      });
-    }
-
-    cart.coupon = {
-      code: code.toString().trim().toUpperCase(),
-      discountType,
-      discountValue: value,
-    };
-
-    await cart.save();
-    await cart.populate("items.product", "name price stock image images");
-
-    res.status(200).json({
-      status: "success",
-      message: "Coupon applied successfully",
-      data: cart,
-    });
-  } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
-  }
-};
-
-// 6. DELETE /cart/coupon 
-export const removeCoupon = async (req, res) => {
-  try {
-    const cart = await Cart.findOne({ user: req.user._id });
-    if (!cart) {
-      return res.status(404).json({
-        status: "fail",
-        message: "Cart not found",
-      });
-    }
-
-    cart.coupon = undefined;
-
-    await cart.save();
-    await cart.populate("items.product", "name price stock image images");
-
-    res.status(200).json({
-      status: "success",
-      message: "Coupon removed successfully",
-      data: cart,
-    });
-  } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
-  }
-};
+export const removeCoupon = createRemoveCouponController();
 
 // 7. DELETE /cart
-export const clearCart = async (req, res) => {
+export const clearCart = async (req, res, next) => {
   try {
     const cart = await Cart.findOne({ user: req.user._id });
     if (!cart) {
@@ -345,10 +340,7 @@ export const clearCart = async (req, res) => {
       data: cart,
     });
   } catch (error) {
-    res.status(500).json({
-      status: "error",
-      message: error.message,
-    });
+    return next(error);
   }
 };
 

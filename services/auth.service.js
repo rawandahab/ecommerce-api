@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import OTP from "../models/OTP.model.js";
 import User from "../models/User.Model.js";
 import { assertSmtpConfiguration, sendVerificationEmail } from "./email.service.js";
@@ -71,25 +72,36 @@ export function createRegistrationService({
   hashOTP: hashCode = hashOTP,
   now = Date.now
 } = {}) {
-  return async function registerUser({ username, email, password, phone }) {
+  return async function registerUser({ username, email, phone }) {
     const normalizedEmail = email.trim().toLowerCase();
     const existingUser = await UserModel.findOne({ email: normalizedEmail });
 
-    if (existingUser) {
-      throw new HttpError(409, "An account with this email already exists.");
-    }
-
     assertEmailConfiguration();
 
-    const otp = generateCode();
-    const otpHash = hashCode(normalizedEmail, otp);
-    const user = new UserModel({
+    if (existingUser?.isVerified) {
+      return;
+    }
+
+    // Registration passwords are deliberately ignored. The email owner chooses
+    // the account password in the OTP verification request.
+    const isNewUser = !existingUser;
+    const user = existingUser ?? new UserModel({
       username: username.trim(),
       email: normalizedEmail,
-      password,
+      password: crypto.randomBytes(32).toString("hex"),
       ...(phone === undefined ? {} : { phone: phone.trim() }),
       isVerified: false
     });
+
+    // A TTL index is asynchronous. Remove an expired pending code here so the
+    // email owner can request a replacement without waiting for the monitor.
+    await OTPModel.deleteOne({
+      email: normalizedEmail,
+      expiresAt: { $lte: new Date(now()) }
+    });
+
+    const otp = generateCode();
+    const otpHash = hashCode(normalizedEmail, otp);
     const otpDocument = new OTPModel({
       email: normalizedEmail,
       otpHash,
@@ -99,7 +111,9 @@ export function createRegistrationService({
     let emailDeliveryAttempted = false;
 
     try {
-      await user.save();
+      if (isNewUser) {
+        await user.save();
+      }
       await otpDocument.save();
       emailDeliveryAttempted = true;
       await sendEmail({
@@ -109,7 +123,12 @@ export function createRegistrationService({
       });
     } catch (error) {
       try {
-        await removeCreatedDocuments({ UserModel, OTPModel, user, otpDocument });
+        await removeCreatedDocuments({
+          UserModel,
+          OTPModel,
+          user: isNewUser ? user : null,
+          otpDocument
+        });
       } catch {
         throw new HttpError(
           500,
@@ -119,7 +138,9 @@ export function createRegistrationService({
       }
 
       if (isDuplicateKeyError(error)) {
-        throw new HttpError(409, "An account or registration is already pending for this email.");
+        // Do not reveal whether this address already has an account or pending
+        // registration. The public response is intentionally the same.
+        return;
       }
 
       if (emailDeliveryAttempted) {
@@ -132,14 +153,6 @@ export function createRegistrationService({
 
       throw error;
     }
-
-    return {
-      id: user._id.toString(),
-      username: user.username,
-      email: user.email,
-      ...(user.phone === undefined ? {} : { phone: user.phone }),
-      isVerified: false
-    };
   };
 }
 
