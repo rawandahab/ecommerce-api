@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { calculateCouponDiscount, isCouponValidAt, roundMoney } from "../utils/discount.js";
 
 const cartSchema = new mongoose.Schema({
     user: {
@@ -35,6 +36,8 @@ const cartSchema = new mongoose.Schema({
         }
     }],
     coupon: {
+        // Legacy snapshot retained for safe hydration of old Cart documents.
+        // It is intentionally ignored for discount calculations.
         code: {
             type: String,
             trim: true,
@@ -48,6 +51,10 @@ const cartSchema = new mongoose.Schema({
             type: Number,
             min: 0
         }
+    },
+    couponId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Coupon"
     }
 }, {
     toJSON: { virtuals: true },
@@ -56,31 +63,27 @@ const cartSchema = new mongoose.Schema({
 
 
 cartSchema.virtual("subtotal").get(function () {
-    return this.items.reduce((total, item) => {
+    const subtotal = this.items.reduce((total, item) => {
         return total + item.price * item.quantity;
     }, 0);
+    return roundMoney(subtotal);
 });
 
 
 cartSchema.virtual("discountAmount").get(function () {
-    if (!this.coupon || !this.coupon.discountValue) {
-        return 0;
-    }
+    if (!this.couponId) return 0;
+    if (!this.populated("couponId")) return null;
 
-    let discount = 0;
-
-    if (this.coupon.discountType === "percentage") {
-        discount = (this.subtotal * this.coupon.discountValue) / 100;
-    } else if (this.coupon.discountType === "fixed") {
-        discount = this.coupon.discountValue;
-    }
-
-    return Math.min(discount, this.subtotal);
+    const coupon = this.couponId;
+    if (!isCouponValidAt(coupon)) return 0;
+    return calculateCouponDiscount(this.subtotal, coupon);
 });
 
 
 cartSchema.virtual("total").get(function () {
-    return Math.max(this.subtotal - this.discountAmount, 0);
+    const discountAmount = this.discountAmount;
+    if (discountAmount === null) return null;
+    return Math.max(this.subtotal - discountAmount, 0);
 });
 
 
