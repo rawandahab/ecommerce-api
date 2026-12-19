@@ -1,5 +1,5 @@
 import express from "express";
-import { protect, adminOnly } from "../middleware/auth.middleware.js";
+import { protect, adminOnly } from "../middlewares/auth.middleware.js";
 import {
   getOrders,
   getOrder,

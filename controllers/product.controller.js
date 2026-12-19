@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Product from "../models/product.js";
 import { HttpError } from "../utils/http-error.js";
+import { filesToImages, deleteCloudinaryImages } from "../utils/cloudinary.helpers.js";
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
 
@@ -57,38 +58,60 @@ export const getProduct = async (req, res, next) => {
 };
 
 export const createProduct = async (req, res, next) => {
+  // Multer already uploaded the files; remember them so we can undo on failure.
+  const images = filesToImages(req.files);
+
   try {
-    // TODO(Person 2): plug Multer/Cloudinary upload into the images array here.
-    const product = await Product.create({ ...req.body, createdBy: req.user._id });
+    const product = await Product.create({ ...req.body, images, createdBy: req.user._id });
     return res.status(201).json({ message: "Product created successfully", product });
   } catch (error) {
+    await deleteCloudinaryImages(images.map((image) => image.public_id));
     return handleDatabaseError(error, next);
   }
 };
 
 export const updateProduct = async (req, res, next) => {
+  const newImages = filesToImages(req.files);
+  let saved = false;
+
   try {
     if (!isValidId(req.params.id)) throw new HttpError(400, "Invalid product id");
     const product = await Product.findById(req.params.id);
     if (!product) throw new HttpError(404, "Product not found");
 
-    const { images, deleteImages, ...fields } = req.body;
+    const { deleteImages = [], ...fields } = req.body;
     Object.assign(product, fields);
-    let remainingImages = product.images.map((image) => image.toObject());
-    if (deleteImages) {
-      remainingImages = remainingImages.filter(({ public_id }) => !deleteImages.includes(public_id));
+
+    const currentIds = product.images.map((image) => image.public_id);
+    const unknownIds = deleteImages.filter((id) => !currentIds.includes(id));
+    if (unknownIds.length > 0) {
+      throw new HttpError(400, `These images do not belong to this product: ${unknownIds.join(", ")}`);
     }
-    if (images) {
-      // TODO(Person 2): plug Multer/Cloudinary upload into these appended images.
-      remainingImages.push(...images);
+
+    const remainingImages = product.images
+      .map((image) => image.toObject())
+      .filter(({ public_id }) => !deleteImages.includes(public_id));
+    remainingImages.push(...newImages);
+
+    if (remainingImages.length === 0) {
+      throw new HttpError(400, "A product must have at least one image");
     }
-    if (images || deleteImages) {
-      if (remainingImages.length === 0) throw new HttpError(400, "A product must have at least one image");
+
+    if (deleteImages.length > 0 || newImages.length > 0) {
       product.images = remainingImages;
     }
+
     await product.save();
+    saved = true;
+
+    // Only remove the old files after the database change succeeded.
+    await deleteCloudinaryImages(deleteImages);
+
     return res.status(200).json({ message: "Product updated successfully", product });
   } catch (error) {
+    if (!saved) {
+      await deleteCloudinaryImages(newImages.map((image) => image.public_id));
+    }
     return handleDatabaseError(error, next);
   }
 };
@@ -96,9 +119,17 @@ export const updateProduct = async (req, res, next) => {
 export const deleteProduct = async (req, res, next) => {
   try {
     if (!isValidId(req.params.id)) throw new HttpError(400, "Invalid product id");
-    const product = await Product.findByIdAndDelete(req.params.id);
+    const product = await Product.findById(req.params.id);
     if (!product) throw new HttpError(404, "Product not found");
-    // TODO(Person 2): remove the product's Cloudinary images before deleting it.
+
+    // Images first, then the document. If Cloudinary fails we keep the product
+    // so the admin can simply try again.
+    const failed = await deleteCloudinaryImages(product.images.map((image) => image.public_id));
+    if (failed.length > 0) {
+      throw new HttpError(502, "Could not delete the product images from Cloudinary. Please try again.");
+    }
+
+    await product.deleteOne();
     return res.status(200).json({ message: "Product deleted successfully" });
   } catch (error) {
     return handleDatabaseError(error, next);

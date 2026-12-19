@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Order from "../models/order.js";
+import Product from "../models/product.js";
 import { sendOrderStatusEmail } from "../services/email.service.js";
 const STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"];
 
@@ -127,7 +128,24 @@ export const updateOrderStatus = async (req, res, next) => {
     if (status === "cancelled") order.cancelledAt = new Date();
     if (adminNote !== undefined) order.adminNote = adminNote;
 
-       await order.save();
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await order.save({ session });
+
+        if (status === "cancelled") {
+          for (const item of order.items) {
+            await Product.updateOne(
+              { _id: item.productId },
+              { $inc: { stock: item.quantity } },
+              { session }
+            );
+          }
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
 
     let emailSent = false;
     if (order.user?.email) {

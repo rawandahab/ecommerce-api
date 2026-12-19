@@ -74,10 +74,10 @@ export const createUser = async (req, res, next) => {
         .status(400)
         .json({ success: false, message: "username, email and password are required" });
     }
-    if (String(password).length < 6) {
+    if (String(password).length < 8) {
       return res
         .status(400)
-        .json({ success: false, message: "Password must be at least 6 characters" });
+        .json({ success: false, message: "Password must be at least 8 characters" });
     }
     if (role && !ASSIGNABLE_ROLES.includes(role)) {
       return res
@@ -122,10 +122,10 @@ export const updateUser = async (req, res, next) => {
       user.role = role;
     }
     if (password !== undefined) {
-      if (String(password).length < 6) {
+      if (String(password).length < 8) {
         return res
           .status(400)
-          .json({ success: false, message: "Password must be at least 6 characters" });
+          .json({ success: false, message: "Password must be at least 8 characters" });
       }
       user.password = password; 
     }

@@ -138,3 +138,100 @@ export async function sendOrderStatusEmail({
     text: lines.join("\n")
   });
 }
+
+const escapeHtml = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+
+const formatMoney = (value) => `${Number(value || 0).toFixed(2)} EGP`;
+
+export async function sendOrderConfirmationEmail({ email, username, order }) {
+  const { transporter, from } = createTransporter(
+    process.env,
+    nodemailer.createTransport
+  );
+
+  const orderId = order._id.toString();
+  const address = order.shippingAddress || {};
+
+  const textLines = [
+    `Hello ${username},`,
+    "",
+    "Thank you for your order! We have received it.",
+    "",
+    `Order number: ${orderId}`,
+    `Payment method: ${order.paymentMethod}`,
+    "",
+    "Items:",
+    ...order.items.map(
+      (item) =>
+        `- ${item.title} x ${item.quantity} @ ${formatMoney(item.price)} = ${formatMoney(item.price * item.quantity)}`
+    ),
+    "",
+    `Subtotal: ${formatMoney(order.subtotal)}`,
+    `Shipping: ${formatMoney(order.shippingFee)}`,
+    `Tax (14%): ${formatMoney(order.tax)}`,
+    `Discount: -${formatMoney(order.discount)}`,
+    `Total: ${formatMoney(order.totalPrice)}`,
+    "",
+    `Shipping to: ${address.fullName}, ${address.address}, ${address.city}, ${address.country}`
+  ];
+
+  const rows = order.items
+    .map(
+      (item) => `
+        <tr>
+          <td style="padding:8px;border:1px solid #ddd">${escapeHtml(item.title)}</td>
+          <td style="padding:8px;border:1px solid #ddd;text-align:center">${item.quantity}</td>
+          <td style="padding:8px;border:1px solid #ddd;text-align:right">${formatMoney(item.price)}</td>
+          <td style="padding:8px;border:1px solid #ddd;text-align:right">${formatMoney(item.price * item.quantity)}</td>
+        </tr>`
+    )
+    .join("");
+
+  const summaryRow = (label, value, bold = false) => `
+    <tr>
+      <td style="padding:4px 8px;${bold ? "font-weight:bold;" : ""}">${label}</td>
+      <td style="padding:4px 8px;text-align:right;${bold ? "font-weight:bold;" : ""}">${value}</td>
+    </tr>`;
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:600px">
+      <h2>Thank you for your order, ${escapeHtml(username)}!</h2>
+      <p>Order number: <strong>${escapeHtml(orderId)}</strong><br>
+         Payment method: ${escapeHtml(order.paymentMethod)}</p>
+      <table style="border-collapse:collapse;width:100%">
+        <thead>
+          <tr style="background:#f5f5f5">
+            <th style="padding:8px;border:1px solid #ddd;text-align:left">Item</th>
+            <th style="padding:8px;border:1px solid #ddd">Qty</th>
+            <th style="padding:8px;border:1px solid #ddd;text-align:right">Price</th>
+            <th style="padding:8px;border:1px solid #ddd;text-align:right">Total</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <table style="margin-top:16px;margin-left:auto">
+        ${summaryRow("Subtotal", formatMoney(order.subtotal))}
+        ${summaryRow("Shipping", formatMoney(order.shippingFee))}
+        ${summaryRow("Tax (14%)", formatMoney(order.tax))}
+        ${summaryRow("Discount", `-${formatMoney(order.discount)}`)}
+        ${summaryRow("Total", formatMoney(order.totalPrice), true)}
+      </table>
+      <p>Shipping to: ${escapeHtml(address.fullName)}, ${escapeHtml(address.address)},
+         ${escapeHtml(address.city)}, ${escapeHtml(address.country)}</p>
+    </div>`;
+
+  await transporter.sendMail({
+    from,
+    to: email,
+    subject: `Order confirmation #${orderId}`,
+    text: textLines.join("\n"),
+    html
+  });
+}

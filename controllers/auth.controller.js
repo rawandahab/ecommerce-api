@@ -25,8 +25,12 @@ export const forgotPassword = async (req, res) => {
     const { email } = req.body;
     const user = await User.findOne({ email: email.toLowerCase().trim() });
 
+    // Same answer whether or not the email exists, so this endpoint cannot be
+    // used to find out who is registered.
     if (!user) {
-      return res.status(404).json({ message: "No user found with this email" });
+      return res.status(200).json({
+        message: "Password reset instructions have been sent to your email."
+      });
     }
 
    
@@ -338,4 +342,6 @@ export async function login(req, res) {
   }
 }
 
-
+export function logout(req, res) {
+  return res.status(200).json({ message: "Logged out successfully" });
+}

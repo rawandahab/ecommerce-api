@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Cart from "../models/cart.js";
 import Product from "../models/product.js";
 import { getApplicableCoupon } from "../services/coupon.service.js";
@@ -13,6 +14,10 @@ const getProductImage = (product) => {
   }
   return "";
 };
+
+// Same rule the order uses, so the cart total matches what the customer pays.
+const getProductPrice = (product) =>
+  product.discountPrice > 0 ? product.discountPrice : product.price;
 
 // 1. GET /cart 
 export const getCart = async (req, res, next) => {
@@ -55,8 +60,15 @@ export const addItemToCart = async (req, res, next) => {
       });
     }
 
+    if (!mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({
+        status: "fail",
+        message: "Invalid productId",
+      });
+    }
+
     const product = await Product.findById(productId);
-    if (!product) {
+    if (!product || !product.isActive) {
       return res.status(404).json({
         status: "fail",
         message: "Product not found",
@@ -91,14 +103,14 @@ export const addItemToCart = async (req, res, next) => {
 
       cart.items[itemIndex].quantity = nextQuantity;
       cart.items[itemIndex].name = product.name;
-      cart.items[itemIndex].price = product.price;
+      cart.items[itemIndex].price = getProductPrice(product);
       cart.items[itemIndex].image = getProductImage(product);
     } else {
       cart.items.push({
         product: product._id,
         name: product.name,
         image: getProductImage(product),
-        price: product.price,
+        price: getProductPrice(product),
         quantity: qty,
       });
     }
@@ -135,8 +147,15 @@ export const updateItemQuantity = async (req, res, next) => {
       });
     }
 
+    if (!mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({
+        status: "fail",
+        message: "Invalid productId",
+      });
+    }
+
     const product = await Product.findById(productId);
-    if (!product) {
+    if (!product || !product.isActive) {
       return res.status(404).json({
         status: "fail",
         message: "Product not found",
@@ -171,7 +190,7 @@ export const updateItemQuantity = async (req, res, next) => {
 
     cart.items[itemIndex].quantity = qty;
     cart.items[itemIndex].name = product.name;
-    cart.items[itemIndex].price = product.price;
+    cart.items[itemIndex].price = getProductPrice(product);
     cart.items[itemIndex].image = getProductImage(product);
 
     await cart.save();

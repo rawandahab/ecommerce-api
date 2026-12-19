@@ -17,7 +17,6 @@ dotenv.config()
 
 const app = express()
 
-app.use(express.json())
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/admin/orders", adminOrderRoutes);
@@ -29,7 +28,8 @@ app.use('/api/admin', adminRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/products", productRoutes);
 app.use(errorHandler)
-//
+
+
 connect()
 
 const port = process.env.PORT || 3000

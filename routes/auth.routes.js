@@ -5,7 +5,10 @@ import {
   registerController,
   verifyOtp,
   login,
+  logout,
 } from "../controllers/auth.controller.js";
+import { getProfile } from "../controllers/user.controller.js";
+import { protect } from "../middlewares/auth.middleware.js";
 import { validateRegistration } from "../validators/auth.validator.js";
 import { authRateLimiters } from "../middlewares/auth-rate-limit.middleware.js";
 
@@ -31,6 +34,8 @@ export function createAuthRouter(
     verifyOtp
   );
   router.post("/login", rateLimiters.login.ip, rateLimiters.login.email, login);
+  router.post("/logout", protect, logout);
+  router.get("/me", protect, getProfile);
 
   return router;
 }

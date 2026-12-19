@@ -17,10 +17,10 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand"
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
+    "seed:coupons": "node scripts/seed-coupons.js"
   },
   "dependencies": {
-    "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^1.41.3",
     "dotenv": "^18.0.10",
@@ -30,12 +30,10 @@
     "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.7.0",
     "mongoose": "^9.11.4",
-    "morgan": "^1.12.1",
     "multer": "^2.5.0",
     "multer-storage-cloudinary": "^4.0.0",
     "nodemailer": "^10.6.3",
     "nodemon": "^3.1.14",
-    "require": "^2.4.20",
     "slugify": "^1.6.9"
   },
   "devDependencies": {

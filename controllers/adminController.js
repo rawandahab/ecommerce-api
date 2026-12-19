@@ -1,5 +1,7 @@
 import Order from '../models/order.js'; 
-import User from '../models/User.Model.js';   
+import User from '../models/User.Model.js';
+import Cart from '../models/cart.js';
+import Wishlist from '../models/Wishlist.model.js';   
 
 
 
@@ -71,13 +73,13 @@ const getAdminDashboard = async (req, res, next) => {
            
             topSellingProducts: [
               { $match: { status: { $ne: 'cancelled' } } },
-              { $unwind: '$orderItems' },
+              { $unwind: '$items' },
               {
                 $group: {
-                  _id: '$orderItems.product',
-                  unitsSold: { $sum: '$orderItems.quantity' },
+                  _id: '$items.productId',
+                  unitsSold: { $sum: '$items.quantity' },
                   revenue: {
-                    $sum: { $multiply: ['$orderItems.quantity', '$orderItems.price'] },
+                    $sum: { $multiply: ['$items.quantity', '$items.price'] },
                   },
                 },
               },
@@ -97,7 +99,7 @@ const getAdminDashboard = async (req, res, next) => {
                   _id: 0,
                   productId: '$_id',
                   name: { $ifNull: ['$productDetails.name', '$productDetails.title', 'Deleted Product'] },
-                  image: '$productDetails.imageCover',
+                  image: { $arrayElemAt: ['$productDetails.images.url', 0] },
                   unitsSold: 1,
                   revenue: 1,
                 },
@@ -153,7 +155,7 @@ const getAdminDashboard = async (req, res, next) => {
                   createdAt: 1,
                   customer: {
                     _id: '$customer._id',
-                    name: '$customer.name',
+                    name: '$customer.username',
                     email: '$customer.email',
                   },
                 },
@@ -164,7 +166,7 @@ const getAdminDashboard = async (req, res, next) => {
       ]),
 
 
-      User.countDocuments({ role: 'user' }),
+      User.countDocuments({ role: 'customer' }),
     ]);
 
     const stats = orderStats[0];
@@ -227,6 +229,105 @@ const getAdminDashboard = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+const getPagination = (query) => {
+  const page = Math.max(parseInt(query.page) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(query.limit) || 10, 1), 50);
+  return { page, limit };
+};
+
+// GET /api/admin/carts
+// All active carts (carts that still have items), with the owner's info.
+export const getAllCarts = async (req, res, next) => {
+  try {
+    const { page, limit } = getPagination(req.query);
+    const filter = { "items.0": { $exists: true } };
+
+    const [carts, total] = await Promise.all([
+      Cart.find(filter)
+        .populate("user", "username email phone")
+        .sort({ _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Cart.countDocuments(filter)
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+      carts
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// GET /api/admin/wishlists
+export const getAllWishlists = async (req, res, next) => {
+  try {
+    const { page, limit } = getPagination(req.query);
+
+    const [wishlists, total] = await Promise.all([
+      Wishlist.find()
+        .populate("user", "username email")
+        .sort({ _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Wishlist.countDocuments()
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+      wishlists
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// GET /api/admin/wishlists/stats
+// Top 10 most wishlisted products.
+export const getWishlistStats = async (req, res, next) => {
+  try {
+    const topProducts = await Wishlist.aggregate([
+      { $unwind: "$products" },
+      { $group: { _id: "$products", wishlistCount: { $sum: 1 } } },
+      { $sort: { wishlistCount: -1 } },
+      { $limit: 10 },
+      {
+        $lookup: {
+          from: "products",
+          localField: "_id",
+          foreignField: "_id",
+          as: "product"
+        }
+      },
+      // Drops products that were deleted after being wishlisted.
+      { $unwind: "$product" },
+      {
+        $project: {
+          _id: 0,
+          productId: "$_id",
+          name: "$product.name",
+          price: "$product.price",
+          discountPrice: "$product.discountPrice",
+          image: { $arrayElemAt: ["$product.images.url", 0] },
+          wishlistCount: 1
+        }
+      },
+      { $sort: { wishlistCount: -1 } }
+    ]);
+
+    return res.status(200).json({ success: true, topProducts });
+  } catch (error) {
+    return next(error);
   }
 };
 

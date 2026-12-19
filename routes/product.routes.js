@@ -1,5 +1,6 @@
 import express from "express";
 import { protect, adminOnly } from "../middlewares/auth.middleware.js";
+import upload from "../middlewares/upload.js";
 import {
   getProducts,
   getProduct,
@@ -19,10 +20,25 @@ import {
 
 const router = express.Router();
 
-// Person 2: register GET /search above /:id.
+// Order matters: authenticate first (so strangers cannot upload files),
+// then Multer (fills req.body and req.files), then validation.
 router.get("/", validateProductQuery, getProducts);
-router.post("/", protect, adminOnly, validateCreateProduct, createProduct);
-router.put("/update/:id", protect, adminOnly, validateUpdateProduct, updateProduct);
+router.post(
+  "/",
+  protect,
+  adminOnly,
+  upload.array("images", 5),
+  validateCreateProduct,
+  createProduct
+);
+router.put(
+  "/update/:id",
+  protect,
+  adminOnly,
+  upload.array("images", 5),
+  validateUpdateProduct,
+  updateProduct
+);
 router.post("/:id/reviews", protect, validateReview, addReview);
 router.delete("/:id/reviews/:reviewId", protect, deleteReview);
 router.get("/:id/reviews", getReviews);
